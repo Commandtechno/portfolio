@@ -3,14 +3,16 @@ import DesktopSocial from "../components/DesktopSocial.astro";
 import MobileSocial from "../components/MobileSocial.astro";
 import { Icon } from "astro-icon/components";
 import Profile from "../components/Profile.astro";
+
+const SPACE = " ";
 ---
 
 <Profile />
 <h1>Techno</h1>
 <p>
-  <Icon name="twemoji:waving-hand" width={24} height={24} />
-  Hello there! I'm a full-stack developer and designer located in Texas and Colorado. Here you will find various hobby projects
-  I have worked on. Contact me below for a full resume!
+  <Icon name="twemoji:waving-hand" width={24} height={24} />{SPACE}
+  Hello there! I'm an infrastructure and designer located in San Francisco. Here you will find various hobby projects I have
+  worked on.
 </p>
 
 <div id="social-desktop-container">
