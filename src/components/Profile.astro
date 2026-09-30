@@ -1,15 +1,20 @@
 ---
-import { Image } from "astro:assets";
-import Avatar from "../assets/avatar.gif";
-import audioSrc from "../assets/Modjo - Lady (Hear Me Tonight).ogg";
+import avatarSrc from "../assets/avatar.webm";
 ---
 
 <div id="profile">
   <div id="profile-avatar-container">
-    <audio id="music" preload="none">
-      <source type="audio/ogg" src={audioSrc} />
-    </audio>
-    <Image alt="My avatar" id="profile-avatar" src={Avatar} width="150" height="150" />
+    <video
+      id="profile-avatar"
+      src={avatarSrc}
+      width="150"
+      height="150"
+      aria-label="My avatar"
+      autoplay
+      loop
+      muted
+      playsinline
+      preload="auto"></video>
   </div>
 </div>
 
@@ -24,15 +29,101 @@ import audioSrc from "../assets/Modjo - Lady (Hear Me Tonight).ogg";
   import { formatDigital, formatNatural } from "../util/activityDuration";
   import { getAssetUrl } from "../util/getAssetUrl";
   import { $ } from "../util/$";
+  import { prefetch } from "../util/prefetch";
+  import { syncVideo } from "../util/syncVideo";
 
   const $profile = $("profile");
   const $profileAvatarContainer = $("profile-avatar-container");
+  const $profileAvatar = $<HTMLVideoElement>("profile-avatar");
+
+  // the gallery runs the same sync, so both avatars show the same frame at the same moment
+  syncVideo($profileAvatar);
+
+  const galleryOrigin = "https://techno.xn--q9jyb4c";
+  const galleryUrl = `${galleryOrigin}/`;
+
+  // where the avatar comes to rest, and its size there
+  const REST_LEFT = 31;
+  const REST_TOP = 51;
+  const REST_SIZE = 64;
+
+  // warm the final navigation so the address flip at the end of the takeover is as close to instant as it gets
+  prefetch(galleryUrl);
 
   $profileAvatarContainer.addEventListener("click", () => {
-    const $music = $<HTMLAudioElement>("music");
-    if ($music.paused) $music.play();
-    else $music.pause();
-  });
+    const { x, y } = $profileAvatarContainer.getBoundingClientRect();
+    $profileAvatarContainer.style.left = `${x}px`;
+    $profileAvatarContainer.style.top = `${y}px`;
+    $profileAvatarContainer.style.position = "absolute";
+    // .section is position: fixed (its own stacking context), so hoist to body for z-index to beat the overlay
+    document.body.appendChild($profileAvatarContainer);
+
+    // force a reflow so the browser commits the start position before we animate away from it
+    $profileAvatarContainer.getBoundingClientRect();
+
+    // the container travels, the image shrinks and squares off
+    const slide = "1s ease-in-out";
+    $profileAvatarContainer.style.transition = `top ${slide}, left ${slide}`;
+    $profileAvatar.style.transition = `width ${slide}, height ${slide}, border-radius ${slide}`;
+
+    $profileAvatarContainer.style.left = `${REST_LEFT}px`;
+    $profileAvatarContainer.style.top = `${REST_TOP}px`;
+    $profileAvatar.style.width = `${REST_SIZE}px`;
+    $profileAvatar.style.height = `${REST_SIZE}px`;
+    $profileAvatar.style.borderRadius = "0";
+
+    // the avatar's resting rect as insets from the viewport edges, growing out to the full viewport
+    const right = innerWidth - REST_LEFT - REST_SIZE;
+    const bottom = innerHeight - REST_TOP - REST_SIZE;
+    const from = `inset(${REST_TOP}px ${right}px ${bottom}px ${REST_LEFT}px round 0px)`;
+    const to = "inset(0px 0px 0px 0px round 0px)";
+
+    const $gallery = document.createElement("iframe");
+    // visibility, not display: none, so the gallery is laid out at full size while it waits (its scripts measure
+    // elements on load, e.g. oneko parks the cat relative to the taskbar)
+    $gallery.style.visibility = "hidden";
+    $gallery.style.position = "fixed";
+    $gallery.style.zIndex = "var(--z-overlay)";
+    $gallery.style.inset = "0";
+    $gallery.style.width = "100%";
+    $gallery.style.height = "100%";
+    $gallery.style.border = "none";
+    $gallery.style.clipPath = from;
+    $gallery.src = galleryUrl;
+    document.body.appendChild($gallery);
+
+    // once the gallery's own avatar is on screen and in sync, ours is redundant. the gallery can report in before the
+    // reveal, so wait for both
+    let gallerySynced = false;
+    let revealed = false;
+    const dropOverlayAvatar = () => {
+      if (gallerySynced && revealed) $profileAvatarContainer.remove();
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== galleryOrigin || event.source !== $gallery.contentWindow) return;
+      if (event.data?.type !== "avatar-synced") return;
+      window.removeEventListener("message", onMessage);
+      gallerySynced = true;
+      dropOverlayAvatar();
+    };
+    window.addEventListener("message", onMessage);
+
+    // wait for the avatar to finish sliding, then bloom outward from it
+    setTimeout(() => {
+      $gallery.style.removeProperty("visibility");
+      revealed = true;
+      dropOverlayAvatar();
+      $gallery
+        .animate([{ clipPath: from }, { clipPath: to }], { duration: 1400, easing: "ease-in-out", fill: "forwards" })
+        .finished.then(() => {
+          $gallery.style.clipPath = to;
+          // the iframe now fills the screen, so make it official: flip the address bar to the gallery. the avatars are
+          // clock-synced, so the fresh load picks up on the same frame. the iframe stays up until the new page paints
+          location.assign(galleryUrl);
+        });
+    }, 1_000);
+  }, { once: true });
 
   const $profileAvatarStatusContainer = document.createElement("div");
   $profileAvatarStatusContainer.id = "profile-avatar-status-container";
@@ -243,10 +334,13 @@ import audioSrc from "../assets/Modjo - Lady (Hear Me Tonight).ogg";
 */
 
   #profile-avatar-container {
+    z-index: var(--z-avatar);
     position: relative;
   }
 
   #profile-avatar {
+    display: block;
+    object-fit: cover;
     border-radius: 10px;
   }
 
