@@ -42,10 +42,11 @@ import avatarSrc from "../assets/avatar.webm";
   const galleryOrigin = "https://techno.xn--q9jyb4c";
   const galleryUrl = `${galleryOrigin}/`;
 
-  // where the avatar comes to rest, and its size there
-  const REST_LEFT = 31;
-  const REST_TOP = 51;
+  // where the gallery's avatar sits, which ours has to come to rest on. the gallery snaps its windows to the top left
+  // below 1200px (keep in sync with its Window.astro breakpoint), and the iframe is the same width as this viewport
   const REST_SIZE = 64;
+  const gallerySmall = matchMedia("(max-width: 1200px)");
+  const restPosition = () => (gallerySmall.matches ? { left: 11, top: 31 } : { left: 31, top: 51 });
 
   // warm the final navigation so the address flip at the end of the takeover is as close to instant as it gets
   prefetch(galleryUrl);
@@ -66,16 +67,17 @@ import avatarSrc from "../assets/avatar.webm";
     $profileAvatarContainer.style.transition = `top ${slide}, left ${slide}`;
     $profileAvatar.style.transition = `width ${slide}, height ${slide}, border-radius ${slide}`;
 
-    $profileAvatarContainer.style.left = `${REST_LEFT}px`;
-    $profileAvatarContainer.style.top = `${REST_TOP}px`;
+    const { left, top } = restPosition();
+    $profileAvatarContainer.style.left = `${left}px`;
+    $profileAvatarContainer.style.top = `${top}px`;
     $profileAvatar.style.width = `${REST_SIZE}px`;
     $profileAvatar.style.height = `${REST_SIZE}px`;
     $profileAvatar.style.borderRadius = "0";
 
     // the avatar's resting rect as insets from the viewport edges, growing out to the full viewport
-    const right = innerWidth - REST_LEFT - REST_SIZE;
-    const bottom = innerHeight - REST_TOP - REST_SIZE;
-    const from = `inset(${REST_TOP}px ${right}px ${bottom}px ${REST_LEFT}px round 0px)`;
+    const right = innerWidth - left - REST_SIZE;
+    const bottom = innerHeight - top - REST_SIZE;
+    const from = `inset(${top}px ${right}px ${bottom}px ${left}px round 0px)`;
     const to = "inset(0px 0px 0px 0px round 0px)";
 
     const $gallery = document.createElement("iframe");
