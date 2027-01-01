@@ -1,20 +1,26 @@
 ---
-import avatarSrc from "../assets/avatar.webm";
+import { Image } from "astro:assets";
+import Avatar from "../assets/avatar.gif";
 ---
+
+{
+  /* the gallery hands over with its avatar alone on our background, and puts the avatar's position in the hash. this runs
+     before the first paint so that we pick up from exactly that frame */
+}
+<script is:inline>
+  {
+    const [, left, top] = location.hash.match(/^#from-gallery=(-?\d+),(-?\d+)$/) ?? [];
+    if (left) {
+      document.documentElement.dataset.takeover = "arriving";
+      document.documentElement.style.setProperty("--gallery-left", `${left}px`);
+      document.documentElement.style.setProperty("--gallery-top", `${top}px`);
+    }
+  }
+</script>
 
 <div id="profile">
   <div id="profile-avatar-container">
-    <video
-      id="profile-avatar"
-      src={avatarSrc}
-      width="150"
-      height="150"
-      aria-label="My avatar"
-      autoplay
-      loop
-      muted
-      playsinline
-      preload="auto"></video>
+    <Image id="profile-avatar" src={Avatar} alt="My avatar" width="150" height="150" densities={[1, 2]} quality={60} priority />
   </div>
 </div>
 
@@ -29,58 +35,46 @@ import avatarSrc from "../assets/avatar.webm";
   import { formatDigital, formatNatural } from "../util/activityDuration";
   import { getAssetUrl } from "../util/getAssetUrl";
   import { $ } from "../util/$";
+  import { setHash } from "../util/hash";
   import { prefetch } from "../util/prefetch";
-  import { syncVideo } from "../util/syncVideo";
 
+  const $root = document.documentElement;
   const $profile = $("profile");
   const $profileAvatarContainer = $("profile-avatar-container");
-  const $profileAvatar = $<HTMLVideoElement>("profile-avatar");
+  const $profileAvatar = $<HTMLImageElement>("profile-avatar");
 
-  // the gallery runs the same sync, so both avatars show the same frame at the same moment
-  syncVideo($profileAvatar);
-
-  const galleryOrigin = "https://techno.xn--q9jyb4c";
-  const galleryUrl = `${galleryOrigin}/`;
+  const galleryUrl = "https://techno.xn--q9jyb4c/";
 
   // where the gallery's avatar sits, which ours has to come to rest on. the gallery snaps its windows to the top left
   // below 1200px (keep in sync with its Window.astro breakpoint), and the iframe is the same width as this viewport
-  const REST_SIZE = 64;
+  const GALLERY_AVATAR_SIZE = 64;
   const gallerySmall = matchMedia("(max-width: 1200px)");
-  const restPosition = () => (gallerySmall.matches ? { left: 11, top: 31 } : { left: 31, top: 51 });
 
   // warm the final navigation so the address flip at the end of the takeover is as close to instant as it gets
   prefetch(galleryUrl);
 
-  $profileAvatarContainer.addEventListener("click", () => {
+  /** Slides the avatar from the profile to where the gallery has it, or back. Only the profile's end is given here, the
+   * gallery's end is the [data-takeover] style. */
+  function slideAvatar(direction: "normal" | "reverse") {
     const { x, y } = $profileAvatarContainer.getBoundingClientRect();
-    $profileAvatarContainer.style.left = `${x}px`;
-    $profileAvatarContainer.style.top = `${y}px`;
-    $profileAvatarContainer.style.position = "absolute";
-    // .section is position: fixed (its own stacking context), so hoist to body for z-index to beat the overlay
-    document.body.appendChild($profileAvatarContainer);
+    return $profileAvatar.animate(
+      { left: `${x}px`, top: `${y}px`, width: "150px", height: "150px", borderRadius: "10px", offset: 0 },
+      { duration: 1_000, easing: "ease-in-out", direction }
+    ).finished;
+  }
 
-    // force a reflow so the browser commits the start position before we animate away from it
-    $profileAvatarContainer.getBoundingClientRect();
+  let $gallery: HTMLIFrameElement | null = null;
 
-    // the container travels, the image shrinks and squares off
-    const slide = "1s ease-in-out";
-    $profileAvatarContainer.style.transition = `top ${slide}, left ${slide}`;
-    $profileAvatar.style.transition = `width ${slide}, height ${slide}, border-radius ${slide}`;
+  async function enterGallery() {
+    // no clicks or scrolling mid-takeover, in the gallery's iframe either
+    document.body.inert = true;
 
-    const { left, top } = restPosition();
-    $profileAvatarContainer.style.left = `${left}px`;
-    $profileAvatarContainer.style.top = `${top}px`;
-    $profileAvatar.style.width = `${REST_SIZE}px`;
-    $profileAvatar.style.height = `${REST_SIZE}px`;
-    $profileAvatar.style.borderRadius = "0";
+    const { left, top } = gallerySmall.matches ? { left: 11, top: 31 } : { left: 31, top: 51 };
+    $root.style.setProperty("--gallery-left", `${left}px`);
+    $root.style.setProperty("--gallery-top", `${top}px`);
+    $root.dataset.takeover = "leaving";
 
-    // the avatar's resting rect as insets from the viewport edges, growing out to the full viewport
-    const right = innerWidth - left - REST_SIZE;
-    const bottom = innerHeight - top - REST_SIZE;
-    const from = `inset(${top}px ${right}px ${bottom}px ${left}px round 0px)`;
-    const to = "inset(0px 0px 0px 0px round 0px)";
-
-    const $gallery = document.createElement("iframe");
+    $gallery = document.createElement("iframe");
     // visibility, not display: none, so the gallery is laid out at full size while it waits (its scripts measure
     // elements on load, e.g. oneko parks the cat relative to the taskbar)
     $gallery.style.visibility = "hidden";
@@ -90,42 +84,54 @@ import avatarSrc from "../assets/avatar.webm";
     $gallery.style.width = "100%";
     $gallery.style.height = "100%";
     $gallery.style.border = "none";
-    $gallery.style.clipPath = from;
     $gallery.src = galleryUrl;
     document.body.appendChild($gallery);
 
-    // once the gallery's own avatar is on screen and in sync, ours is redundant. the gallery can report in before the
-    // reveal, so wait for both
-    let gallerySynced = false;
-    let revealed = false;
-    const dropOverlayAvatar = () => {
-      if (gallerySynced && revealed) $profileAvatarContainer.remove();
-    };
+    await slideAvatar("normal");
 
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== galleryOrigin || event.source !== $gallery.contentWindow) return;
-      if (event.data?.type !== "avatar-synced") return;
-      window.removeEventListener("message", onMessage);
-      gallerySynced = true;
-      dropOverlayAvatar();
-    };
-    window.addEventListener("message", onMessage);
+    // bloom outward from the avatar
+    $gallery.style.removeProperty("visibility");
+    const right = `calc(100% - ${left + GALLERY_AVATAR_SIZE}px)`;
+    const bottom = `calc(100% - ${top + GALLERY_AVATAR_SIZE}px)`;
+    await $gallery.animate(
+      { clipPath: [`inset(${top}px ${right} ${bottom} ${left}px)`, "inset(0px 0px 0px 0px)"] },
+      { duration: 1_400, easing: "ease-in-out" }
+    ).finished;
 
-    // wait for the avatar to finish sliding, then bloom outward from it
-    setTimeout(() => {
-      $gallery.style.removeProperty("visibility");
-      revealed = true;
-      dropOverlayAvatar();
-      $gallery
-        .animate([{ clipPath: from }, { clipPath: to }], { duration: 1400, easing: "ease-in-out", fill: "forwards" })
-        .finished.then(() => {
-          $gallery.style.clipPath = to;
-          // the iframe now fills the screen, so make it official: flip the address bar to the gallery. the avatars are
-          // clock-synced, so the fresh load picks up on the same frame. the iframe stays up until the new page paints
-          location.assign(galleryUrl);
-        });
-    }, 1_000);
-  }, { once: true });
+    // the iframe now fills the screen, so make it official: flip the address bar to the gallery. the iframe stays up
+    // until the new page paints. a link because location.assign drops this page from the history if it's still loading
+    Object.assign(document.createElement("a"), { href: galleryUrl }).click();
+  }
+
+  async function arriveFromGallery() {
+    setHash();
+
+    // the avatar lands where the layout puts it, so give the fonts a moment to load as they can still move that. measuring
+    // makes the browser lay the page out, which is what gets them requested
+    $profileAvatarContainer.getBoundingClientRect();
+    await Promise.race([
+      Promise.allSettled([document.fonts.ready, $profileAvatar.decode()]),
+      new Promise(resolve => setTimeout(resolve, 1_500))
+    ]);
+
+    $profile.animate({ opacity: [1, 0] }, { duration: 1_000, easing: "ease-in-out", pseudoElement: "::before" });
+    await slideAvatar("reverse");
+    delete $root.dataset.takeover;
+  }
+
+  $profileAvatarContainer.addEventListener("click", enterGallery);
+  if ($root.dataset.takeover === "arriving") arriveFromGallery();
+
+  // going back restores this page exactly as it was left, which would be with the gallery still covering it
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    // this also stops a takeover that was left halfway
+    for (const animation of document.getAnimations()) animation.cancel();
+    $gallery?.remove();
+    $gallery = null;
+    delete $root.dataset.takeover;
+    document.body.inert = false;
+  });
 
   const $profileAvatarStatusContainer = document.createElement("div");
   $profileAvatarStatusContainer.id = "profile-avatar-status-container";
@@ -336,13 +342,15 @@ import avatarSrc from "../assets/avatar.webm";
 */
 
   #profile-avatar-container {
+    flex: none;
+    width: 150px;
+    height: 150px;
     z-index: var(--z-avatar);
     position: relative;
   }
 
   #profile-avatar {
     display: block;
-    object-fit: cover;
     border-radius: 10px;
   }
 
@@ -354,12 +362,43 @@ import avatarSrc from "../assets/avatar.webm";
     padding: 10px;
     border-radius: 50%;
     position: absolute;
+    transition: opacity 0.2s;
     background-color: var(--dark-primary);
   }
 
   #profile-avatar-status {
     width: 100%;
     height: 100%;
+  }
+
+  /*
+  takeover, while the avatar is travelling to or from the gallery. fixed so that it can leave the scrolling container
+*/
+
+  [data-takeover] #center {
+    z-index: var(--z-avatar);
+  }
+
+  [data-takeover] #profile-avatar {
+    top: var(--gallery-top);
+    left: var(--gallery-left);
+    width: 64px;
+    height: 64px;
+    border-radius: 0;
+    position: fixed;
+  }
+
+  [data-takeover] #profile-avatar-status-container {
+    opacity: 0;
+  }
+
+  /* covers everything but the avatar, and fades out as it lands */
+  [data-takeover="arriving"] #profile::before {
+    inset: 0;
+    content: "";
+    position: fixed;
+    z-index: calc(var(--z-avatar) - 1);
+    background-color: var(--dark-primary);
   }
 
   /* 
