@@ -1,20 +1,11 @@
 ---
-import avatarSrc from "../assets/avatar.webm";
+import { Image } from "astro:assets";
+import Avatar from "../assets/avatar.gif";
 ---
 
 <div id="profile">
   <div id="profile-avatar-container">
-    <video
-      id="profile-avatar"
-      src={avatarSrc}
-      width="150"
-      height="150"
-      aria-label="My avatar"
-      autoplay
-      loop
-      muted
-      playsinline
-      preload="auto"></video>
+    <Image id="profile-avatar" src={Avatar} alt="My avatar" width="150" height="150" densities={[1, 2]} quality={60} priority />
   </div>
 </div>
 
@@ -30,17 +21,12 @@ import avatarSrc from "../assets/avatar.webm";
   import { getAssetUrl } from "../util/getAssetUrl";
   import { $ } from "../util/$";
   import { prefetch } from "../util/prefetch";
-  import { syncVideo } from "../util/syncVideo";
 
   const $profile = $("profile");
   const $profileAvatarContainer = $("profile-avatar-container");
-  const $profileAvatar = $<HTMLVideoElement>("profile-avatar");
+  const $profileAvatar = $<HTMLImageElement>("profile-avatar");
 
-  // the gallery runs the same sync, so both avatars show the same frame at the same moment
-  syncVideo($profileAvatar);
-
-  const galleryOrigin = "https://techno.xn--q9jyb4c";
-  const galleryUrl = `${galleryOrigin}/`;
+  const galleryUrl = "https://techno.xn--q9jyb4c/";
 
   // where the gallery's avatar sits, which ours has to come to rest on. the gallery snaps its windows to the top left
   // below 1200px (keep in sync with its Window.astro breakpoint), and the iframe is the same width as this viewport
@@ -56,7 +42,7 @@ import avatarSrc from "../assets/avatar.webm";
     $profileAvatarContainer.style.left = `${x}px`;
     $profileAvatarContainer.style.top = `${y}px`;
     $profileAvatarContainer.style.position = "absolute";
-    // .section is position: fixed (its own stacking context), so hoist to body for z-index to beat the overlay
+    // .section is position: fixed (its own stacking context) and its container clips, so hoist to body
     document.body.appendChild($profileAvatarContainer);
 
     // force a reflow so the browser commits the start position before we animate away from it
@@ -94,34 +80,15 @@ import avatarSrc from "../assets/avatar.webm";
     $gallery.src = galleryUrl;
     document.body.appendChild($gallery);
 
-    // once the gallery's own avatar is on screen and in sync, ours is redundant. the gallery can report in before the
-    // reveal, so wait for both
-    let gallerySynced = false;
-    let revealed = false;
-    const dropOverlayAvatar = () => {
-      if (gallerySynced && revealed) $profileAvatarContainer.remove();
-    };
-
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== galleryOrigin || event.source !== $gallery.contentWindow) return;
-      if (event.data?.type !== "avatar-synced") return;
-      window.removeEventListener("message", onMessage);
-      gallerySynced = true;
-      dropOverlayAvatar();
-    };
-    window.addEventListener("message", onMessage);
-
-    // wait for the avatar to finish sliding, then bloom outward from it
+    // wait for the avatar to finish sliding, then bloom outward from it. the gallery covers our avatar with its own
     setTimeout(() => {
       $gallery.style.removeProperty("visibility");
-      revealed = true;
-      dropOverlayAvatar();
       $gallery
         .animate([{ clipPath: from }, { clipPath: to }], { duration: 1400, easing: "ease-in-out", fill: "forwards" })
         .finished.then(() => {
           $gallery.style.clipPath = to;
-          // the iframe now fills the screen, so make it official: flip the address bar to the gallery. the avatars are
-          // clock-synced, so the fresh load picks up on the same frame. the iframe stays up until the new page paints
+          // the iframe now fills the screen, so make it official: flip the address bar to the gallery. the iframe stays
+          // up until the new page paints
           location.assign(galleryUrl);
         });
     }, 1_000);
