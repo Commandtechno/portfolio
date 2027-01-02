@@ -38,6 +38,8 @@ import { Icon } from "astro-icon/components";
 
   window.addEventListener("keydown", event => {
     if (event.target !== document.body) return;
+    // leave browser shortcuts alone, alt/cmd + left is back
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
 
     switch (event.key) {
       case "ArrowUp":

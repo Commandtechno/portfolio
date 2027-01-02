@@ -37,7 +37,16 @@ import Avatar from "../assets/avatar.gif";
   // warm the final navigation so the address flip at the end of the takeover is as close to instant as it gets
   prefetch(galleryUrl);
 
+  // going back restores this page exactly as it was left, which is with the gallery still covering it
+  let undoTakeover = () => {};
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) undoTakeover();
+  });
+
   $profileAvatarContainer.addEventListener("click", () => {
+    // nothing is clickable until we've left, navigating inside the iframe would add a step to the history
+    document.body.inert = true;
+
     const { x, y } = $profileAvatarContainer.getBoundingClientRect();
     $profileAvatarContainer.style.left = `${x}px`;
     $profileAvatarContainer.style.top = `${y}px`;
@@ -81,18 +90,29 @@ import Avatar from "../assets/avatar.gif";
     document.body.appendChild($gallery);
 
     // wait for the avatar to finish sliding, then bloom outward from it. the gallery covers our avatar with its own
-    setTimeout(() => {
+    const bloomTimer = setTimeout(() => {
       $gallery.style.removeProperty("visibility");
-      $gallery
-        .animate([{ clipPath: from }, { clipPath: to }], { duration: 1400, easing: "ease-in-out", fill: "forwards" })
-        .finished.then(() => {
-          $gallery.style.clipPath = to;
-          // the iframe now fills the screen, so make it official: flip the address bar to the gallery. the iframe stays
-          // up until the new page paints
-          location.assign(galleryUrl);
-        });
+      $gallery.animate(
+        [{ clipPath: from }, { clipPath: to }],
+        { duration: 1400, easing: "ease-in-out", fill: "forwards" }
+      ).onfinish = () => {
+        $gallery.style.clipPath = to;
+        // the iframe now fills the screen, so make it official: flip the address bar to the gallery. the iframe stays up
+        // until the new page paints. a link because location.assign drops this page from the history if it's still loading
+        Object.assign(document.createElement("a"), { href: galleryUrl }).click();
+      };
     }, 1_000);
-  }, { once: true });
+
+    undoTakeover = () => {
+      clearTimeout(bloomTimer);
+      for (const animation of $gallery.getAnimations()) animation.cancel();
+      $gallery.remove();
+      $profileAvatar.removeAttribute("style");
+      $profileAvatarContainer.removeAttribute("style");
+      $profile.prepend($profileAvatarContainer);
+      document.body.inert = false;
+    };
+  });
 
   const $profileAvatarStatusContainer = document.createElement("div");
   $profileAvatarStatusContainer.id = "profile-avatar-status-container";
