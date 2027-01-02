@@ -321,7 +321,24 @@ import avatarSrc from "../assets/avatar.webm";
     });
   }
 
-  connect();
+  // the gallery opens us by loading us in an iframe with this name and growing it out of our avatar, then navigating here.
+  // it needs to know where the avatar is, and presence would only flash by before the real page loads
+  if (window.name === "takeover") {
+    const reportAvatar = () => {
+      const { x, y, width } = $profileAvatarContainer.getBoundingClientRect();
+      window.parent.postMessage({ type: "avatar-position", x, y, size: width }, galleryUrl);
+    };
+
+    // measuring makes the browser lay the page out, which is what gets the fonts requested
+    $profileAvatarContainer.getBoundingClientRect();
+
+    // once the avatar has loaded, and the fonts because they can still move it
+    window.addEventListener("load", async () => {
+      await document.fonts.ready;
+      reportAvatar();
+      window.addEventListener("resize", reportAvatar);
+    });
+  } else connect();
 </script>
 
 <style is:global>
